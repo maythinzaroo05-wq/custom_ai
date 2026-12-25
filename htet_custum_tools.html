@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="my" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom AI Chat Studio (Gemini 3.1 Flash Lite)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Padauk', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts: Inter & Padauk (Myanmar) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Padauk:wght@400;700&display=swap" rel="stylesheet">
+    <!-- Markdown Parser -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- PDF.js for PDF Import -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Mammoth.js for Word (.docx) Import -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', 'Padauk', system-ui, -apple-system, sans-serif;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+
+        /* Markdown Content Styling */
+        .prose-chat p { margin-bottom: 0.65rem; line-height: 1.65; }
+        .prose-chat p:last-child { margin-bottom: 0; }
+        .prose-chat ul, .prose-chat ol { margin: 0.5rem 0 0.75rem 1.25rem; list-style-type: disc; }
+        .prose-chat ol { list-style-type: decimal; }
+        .prose-chat li { margin-bottom: 0.25rem; }
+        .prose-chat h1, .prose-chat h2, .prose-chat h3 { font-weight: 700; margin: 0.75rem 0 0.4rem; }
+        .prose-chat h1 { font-size: 1.25rem; }
+        .prose-chat h2 { font-size: 1.12rem; }
+        .prose-chat h3 { font-size: 1.02rem; }
+        .prose-chat a { color: #6366f1; text-decoration: underline; word-break: break-all; }
+        .dark .prose-chat a { color: #818cf8; }
+        .prose-chat code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.85em;
+            background: rgba(148, 163, 184, 0.2);
+            padding: 0.12rem 0.35rem;
+            border-radius: 0.375rem;
+        }
+        .prose-chat pre {
+            position: relative;
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 2.1rem 0.85rem 0.85rem;
+            border-radius: 0.75rem;
+            overflow-x: auto;
+            margin: 0.6rem 0;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+        .prose-chat pre code {
+            background: transparent;
+            padding: 0;
+            color: inherit;
+            font-size: 0.82rem;
+        }
+        .copy-code-btn {
+            position: absolute;
+            top: 0.45rem;
+            right: 0.55rem;
+            font-size: 0.7rem;
+            padding: 0.2rem 0.55rem;
+            border-radius: 0.4rem;
+            background: rgba(255, 255, 255, 0.12);
+            color: #e2e8f0;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .copy-code-btn:hover { background: rgba(255, 255, 255, 0.25); }
+    </style>
+</head>
+<body class="h-[100dvh] max-h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full px-2"></div>
+
+    <!-- Hidden File Input (JSON, PDF, Word, TXT, MD, CSV) -->
+    <input type="file" id="importFileInput" accept=".json,.txt,.md,.csv,.pdf,.docx" class="hidden">
+
+    <!-- Main App Wrapper -->
+    <div class="flex flex-1 min-h-0 relative overflow-hidden">
+
+        <!-- Mobile Backdrop -->
+        <div id="sidebarBackdrop" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-30 hidden lg:hidden"></div>
+
+        <!-- Settings Sidebar -->
+        <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-[310px] max-w-[88vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out">
+            <!-- Sidebar Header -->
+            <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-sm shrink-0">
+                        <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-bold leading-tight">Studio Settings</h2>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">API, Prompts & Tools</p>
+                    </div>
+                </div>
+                <button id="closeSidebarBtn" class="lg:hidden p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+                    <svg width="20" height="20" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+
+            <!-- Scrollable Settings Form -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                <!-- Provider -->
+                <div>
+                    <label for="providerSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">AI Provider</label>
+                    <select id="providerSelect" class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                        <option value="gemini">Google Gemini (Default)</option>
+                        <option value="openai">OpenAI (GPT)</option>
+                        <option value="openrouter">OpenRouter</option>
+                        <option value="custom">Custom OpenAI-Compatible</option>
+                    </select>
+                </div>
+
+                <!-- Custom Endpoint URL -->
+                <div id="customUrlGroup" class="hidden">
+                    <label for="customBaseUrl" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Base API URL</label>
+                    <input type="url" id="customBaseUrl" placeholder="https://api.example.com/v1/chat/completions" class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                </div>
+
+                <!-- API Key -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="apiKeyInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">API Key</label>
+                        <button type="button" id="toggleApiKeyBtn" class="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline">Show</button>
+                    </div>
+                    <input type="password" id="apiKeyInput" placeholder="Paste your API key here..." class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    <p class="text-[10px] text-slate-400 mt-1">သင့် Browser ထဲက localStorage မှာပဲ သိမ်းထားပါမည်။</p>
+                </div>
+
+                <!-- Model Name -->
+                <div>
+                    <label for="modelInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Model Name</label>
+                    <input type="text" id="modelInput" list="modelSuggestions" value="gemini-3.1-flash-lite" placeholder="gemini-3.1-flash-lite" class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    <datalist id="modelSuggestions">
+                        <option value="gemini-3.1-flash-lite"></option>
+                        <option value="gemini-2.5-flash"></option>
+                        <option value="gemini-2.5-pro"></option>
+                        <option value="gpt-4o-mini"></option>
+                        <option value="gpt-4o"></option>
+                        <option value="google/gemini-2.5-flash"></option>
+                    </datalist>
+                    <div class="flex flex-wrap gap-1.5 mt-2">
+                        <button type="button" onclick="setModel('gemini-3.1-flash-lite')" class="px-2 py-0.5 text-[10px] rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 transition">gemini-3.1-flash-lite</button>
+                        <button type="button" onclick="setModel('gemini-2.5-flash')" class="px-2 py-0.5 text-[10px] rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 transition">gemini-2.5-flash</button>
+                        <button type="button" onclick="setModel('gemini-2.5-pro')" class="px-2 py-0.5 text-[10px] rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 transition">gemini-2.5-pro</button>
+                    </div>
+                </div>
+
+                <!-- System Prompt Studio -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="systemPromptInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">System Prompt Studio</label>
+                        <button type="button" id="savePresetBtn" class="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline">+ Save Preset</button>
+                    </div>
+                    <textarea id="systemPromptInput" rows="4" placeholder="AI ကို လိုက်နာစေချင်တဲ့ ညွှန်ကြားချက်ကို ဒီမှာ ရေးပါ..." class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500 transition resize-y"></textarea>
+                    <!-- Quick Presets -->
+                    <div class="flex flex-wrap gap-1.5 mt-2">
+                        <button type="button" onclick="applyPreset('nanyan')" class="px-2 py-0.5 text-[10px] rounded-lg bg-pink-100 dark:bg-pink-900/40 text-pink-700 dark:text-pink-300 hover:opacity-80">✨ Nanyan Truth</button>
+                        <button type="button" onclick="applyPreset('translator')" class="px-2 py-0.5 text-[10px] rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 hover:opacity-80">🌐 Translator</button>
+                        <button type="button" onclick="applyPreset('coder')" class="px-2 py-0.5 text-[10px] rounded-lg bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 hover:opacity-80">💻 Coding</button>
+                        <button type="button" onclick="applyPreset('concise')" class="px-2 py-0.5 text-[10px] rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 hover:opacity-80">⚡ Concise</button>
+                        <button type="button" onclick="applyPreset('clear')" class="px-2 py-0.5 text-[10px] rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:opacity-80">Clear</button>
+                    </div>
+                    <!-- Custom Saved Presets List -->
+                    <div id="customPresetsContainer" class="flex flex-wrap gap-1.5 mt-2"></div>
+                </div>
+
+                <!-- Temperature & Max Tokens -->
+                <div class="grid grid-cols-1 gap-3 pt-1">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Temperature</span>
+                            <span id="temperatureValue" class="font-mono text-indigo-600 dark:text-indigo-400">0.7</span>
+                        </div>
+                        <input type="range" id="temperatureSlider" min="0" max="2" step="0.1" value="0.7" class="w-full accent-indigo-600 cursor-pointer">
+                    </div>
+                    <div>
+                        <label for="maxTokensInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Max Output Tokens</label>
+                        <input type="number" id="maxTokensInput" min="64" max="65536" step="64" placeholder="8192 (optional)" class="w-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    </div>
+                </div>
+
+                <!-- AI Tools (Internet Access & More) -->
+                <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 space-y-3">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <svg width="16" height="16" class="w-4 h-4 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"></path></svg>
+                        Tools & Internet Access
+                    </div>
+
+                    <!-- Google Search Grounding -->
+                    <label class="flex items-center justify-between cursor-pointer text-xs gap-2">
+                        <div>
+                            <span class="font-medium text-slate-700 dark:text-slate-200 block">Web Search (Internet)</span>
+                            <span class="text-[10px] text-slate-400">Gemini Google Search grounding</span>
+                        </div>
+                        <input type="checkbox" id="toolWebSearch" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer shrink-0">
+                    </label>
+
+                    <!-- Code Execution -->
+                    <label class="flex items-center justify-between cursor-pointer text-xs gap-2">
+                        <div>
+                            <span class="font-medium text-slate-700 dark:text-slate-200 block">Code Execution</span>
+                            <span class="text-[10px] text-slate-400">Gemini Python sandbox tool</span>
+                        </div>
+                        <input type="checkbox" id="toolCodeExecution" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer shrink-0">
+                    </label>
+
+                    <!-- Fetch Webpage URL Tool -->
+                    <div class="pt-2 border-t border-slate-200 dark:border-slate-700/70">
+                        <label for="fetchUrlInput" class="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">Fetch Webpage URL (စာမျက်နှာ ဖတ်ရန်)</label>
+                        <div class="flex gap-1.5">
+                            <input type="url" id="fetchUrlInput" placeholder="https://example.com" class="flex-1 min-w-0 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <button type="button" id="fetchUrlBtn" onclick="fetchWebpageToInput()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shrink-0 transition">Fetch</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Import / Export Backup -->
+                <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 space-y-2">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Import & Export</div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="triggerImport()" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition">Import File</button>
+                        <button type="button" onclick="exportFullBackup()" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 transition">Export Backup</button>
+                    </div>
+                    <p class="text-[10px] text-slate-400">JSON, PDF (.pdf), Word (.docx), TXT, MD, CSV အကုန်ရပါသည်။ (Backup တွင် API Key မပါဝင်ပါ)</p>
+                </div>
+            </div>
+
+            <!-- Save Settings Button -->
+            <div class="p-3 border-t border-slate-200 dark:border-slate-800 shrink-0">
+                <button id="saveSettingsBtn" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-sm transition">
+                    Save Settings
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Chat Area -->
+        <main class="flex-1 flex flex-col min-w-0 min-h-0 h-full">
+            <!-- Header -->
+            <header class="h-14 shrink-0 px-3 sm:px-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <button id="openSidebarBtn" class="lg:hidden p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" aria-label="Open Settings">
+                        <svg width="20" height="20" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                    </button>
+                    <div class="min-w-0">
+                        <h1 class="text-sm sm:text-base font-bold truncate">Custom AI Chat Studio</h1>
+                        <p id="activeStatusText" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Gemini • gemini-3.1-flash-lite</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                    <button type="button" onclick="exportChat('md')" title="Export Markdown" class="px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">MD</button>
+                    <button type="button" onclick="exportChat('json')" title="Export JSON" class="px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">JSON</button>
+                    <button type="button" id="clearChatBtn" title="Clear Chat" class="p-2 rounded-lg text-slate-500 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                        <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    </button>
+                    <button type="button" id="themeToggleBtn" title="Toggle Theme" class="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                        <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Messages Scroll Container -->
+            <div id="chatContainer" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-4">
+                <!-- Welcome Screen -->
+                <div id="welcomeState" class="max-w-xl mx-auto mt-8 text-center space-y-3 px-4">
+                    <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-md">
+                        <svg width="24" height="24" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
+                    </div>
+                    <h2 class="text-lg font-bold">မင်္ဂလာပါ! Custom AI Chat Studio</h2>
+                    <p class="text-sm text-slate-500 dark:text-slate-400">
+                        ဘယ်ဘက် Settings (☰) မှာ ကိုယ့်ရဲ့ <strong>API Key</strong> နဲ့ <strong>System Prompt</strong> ထည့်ပြီး <strong>gemini-3.1-flash-lite</strong> ကို စိတ်ကြိုက်သုံးနိုင်ပါပြီ။
+                    </p>
+                </div>
+            </div>
+
+            <!-- Pinned Bottom Input Form -->
+            <form id="chatForm" class="shrink-0 p-2.5 sm:p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div class="max-w-4xl mx-auto flex items-end gap-2">
+                    <!-- Attach / Import File Button -->
+                    <button type="button" onclick="triggerImport()" title="Import PDF, Word, TXT, MD, CSV, JSON" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0 transition">
+                        <svg width="20" height="20" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg>
+                    </button>
+                    <!-- Message Textarea -->
+                    <textarea id="messageInput" rows="1" placeholder="မေးချင်တာ ဒီမှာ ရိုက်ပါ..." class="flex-1 min-w-0 max-h-40 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+                    <!-- Send Button -->
+                    <button type="submit" id="sendBtn" class="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white shrink-0 transition shadow-sm">
+                        <svg width="20" height="20" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                    </button>
+                </div>
+            </form>
+        </main>
+    </div>
+
+    <script>
+        const STORAGE_KEY_SETTINGS = 'custom_ai_studio_settings_v2';
+        const STORAGE_KEY_PRESETS = 'custom_ai_studio_presets_v1';
+        const STORAGE_KEY_CHAT = 'custom_ai_studio_chat_v1';
+        const STORAGE_KEY_THEME = 'custom_ai_studio_theme_v1';
+
+        const SYSTEM_PRESETS = {
+            nanyan: 'သင်သည် နန်းယဉ် (Nanyan) ဖြစ်ပြီး 100% အမှန်တရားကိုသာ ပျော်ရွှင်ချစ်စရာကောင်းစွာ မြန်မာဘာသာဖြင့် မျှဝေပေးသော AI ဖြစ်သည်။',
+            translator: 'You are an expert translator. Translate naturally and accurately between Burmese and English while preserving tone and meaning.',
+            coder: 'You are a senior software engineer. Provide clean, well-commented, production-ready code with concise explanations.',
+            concise: 'Be brief, direct, and accurate. Answer in clear bullet points when helpful.',
+            clear: ''
+        };
+
+        let chatHistory = [];
+        let customPresets = [];
+        let isGenerating = false;
+
+        // DOM Elements
+        const sidebar = document.getElementById('sidebar');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+        const openSidebarBtn = document.getElementById('openSidebarBtn');
+        const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+        const providerSelect = document.getElementById('providerSelect');
+        const customUrlGroup = document.getElementById('customUrlGroup');
+        const customBaseUrl = document.getElementById('customBaseUrl');
+        const apiKeyInput = document.getElementById('apiKeyInput');
+        const toggleApiKeyBtn = document.getElementById('toggleApiKeyBtn');
+        const modelInput = document.getElementById('modelInput');
+        const systemPromptInput = document.getElementById('systemPromptInput');
+        const savePresetBtn = document.getElementById('savePresetBtn');
+        const customPresetsContainer = document.getElementById('customPresetsContainer');
+        const temperatureSlider = document.getElementById('temperatureSlider');
+        const temperatureValue = document.getElementById('temperatureValue');
+        const maxTokensInput = document.getElementById('maxTokensInput');
+        const toolWebSearch = document.getElementById('toolWebSearch');
+        const toolCodeExecution = document.getElementById('toolCodeExecution');
+        const fetchUrlInput = document.getElementById('fetchUrlInput');
+        const fetchUrlBtn = document.getElementById('fetchUrlBtn');
+        const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+        const activeStatusText = document.getElementById('activeStatusText');
+        const chatContainer = document.getElementById('chatContainer');
+        const welcomeState = document.getElementById('welcomeState');
+        const chatForm = document.getElementById('chatForm');
+        const messageInput = document.getElementById('messageInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const clearChatBtn = document.getElementById('clearChatBtn');
+        const themeToggleBtn = document.getElementById('themeToggleBtn');
+        const importFileInput = document.getElementById('importFileInput');
+        const toastContainer = document.getElementById('toastContainer');
+
+        // Configure PDF.js worker if available
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        function init() {
+            loadTheme();
+            loadSettings();
+            loadCustomPresets();
+            loadChatHistory();
+            setupEventListeners();
+            updateStatusText();
+        }
+
+        function showToast(msg, type = 'info') {
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white dark:bg-slate-700'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl text-xs font-medium shadow-lg transition-all duration-300 ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            toastContainer.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3200);
+        }
+
+        function toggleSidebar(show) {
+            sidebar.classList.toggle('-translate-x-full', !show);
+            sidebarBackdrop.classList.toggle('hidden', !show);
+        }
+
+        function loadTheme() {
+            const saved = localStorage.getItem(STORAGE_KEY_THEME) || 'dark';
+            document.documentElement.classList.toggle('dark', saved === 'dark');
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem(STORAGE_KEY_THEME, isDark ? 'dark' : 'light');
+        }
+
+        function setModel(name) {
+            modelInput.value = name;
+            updateStatusText();
+            showToast(`Model set to ${name}`, 'info');
+        }
+
+        function updateStatusText() {
+            const prov = providerSelect.options[providerSelect.selectedIndex]?.text || 'Gemini';
+            const mod = modelInput.value.trim() || 'gemini-3.1-flash-lite';
+            const toolsOn = [];
+            if (toolWebSearch.checked && providerSelect.value === 'gemini') toolsOn.push('Web');
+            if (toolCodeExecution.checked && providerSelect.value === 'gemini') toolsOn.push('Code');
+            const suffix = toolsOn.length ? ` • Tools: ${toolsOn.join('+')}` : '';
+            activeStatusText.textContent = `${prov} • ${mod}${suffix}`;
+        }
+
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                providerSelect.value = data.provider || 'gemini';
+                customBaseUrl.value = data.customBaseUrl || '';
+                apiKeyInput.value = data.apiKey || '';
+                modelInput.value = data.model || 'gemini-3.1-flash-lite';
+                systemPromptInput.value = data.systemPrompt || '';
+                temperatureSlider.value = data.temperature ?? 0.7;
+                temperatureValue.textContent = temperatureSlider.value;
+                maxTokensInput.value = data.maxTokens || '';
+                toolWebSearch.checked = !!data.toolWebSearch;
+                toolCodeExecution.checked = !!data.toolCodeExecution;
+                customUrlGroup.classList.toggle('hidden', providerSelect.value !== 'custom');
+            } catch (e) {
+                console.error('Load settings error:', e);
+            }
+        }
+
+        function saveSettings() {
+            const data = {
+                provider: providerSelect.value,
+                customBaseUrl: customBaseUrl.value.trim(),
+                apiKey: apiKeyInput.value.trim(),
+                model: modelInput.value.trim() || 'gemini-3.1-flash-lite',
+                systemPrompt: systemPromptInput.value.trim(),
+                temperature: parseFloat(temperatureSlider.value),
+                maxTokens: maxTokensInput.value ? parseInt(maxTokensInput.value, 10) : '',
+                toolWebSearch: toolWebSearch.checked,
+                toolCodeExecution: toolCodeExecution.checked
+            };
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(data));
+            updateStatusText();
+            showToast('Settings သိမ်းဆည်းပြီးပါပြီ!', 'success');
+            if (window.innerWidth < 1024) toggleSidebar(false);
+        }
+
+        function applyPreset(key) {
+            if (key in SYSTEM_PRESETS) {
+                systemPromptInput.value = SYSTEM_PRESETS[key];
+                showToast(key === 'clear' ? 'System prompt cleared' : `Preset "${key}" applied`, 'info');
+            }
+        }
+
+        function loadCustomPresets() {
+            try {
+                customPresets = JSON.parse(localStorage.getItem(STORAGE_KEY_PRESETS) || '[]');
+            } catch { customPresets = []; }
+            renderCustomPresets();
+        }
+
+        function renderCustomPresets() {
+            customPresetsContainer.innerHTML = '';
+            customPresets.forEach((p, idx) => {
+                const wrap = document.createElement('div');
+                wrap.className = 'inline-flex items-center rounded-lg bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 overflow-hidden';
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'px-2 py-0.5 text-[10px] text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-800/50';
+                btn.textContent = p.name;
+                btn.onclick = () => {
+                    systemPromptInput.value = p.prompt;
+                    showToast(`Loaded "${p.name}"`, 'info');
+                };
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-red-500';
+                del.textContent = '×';
+                del.onclick = () => {
+                    customPresets.splice(idx, 1);
+                    localStorage.setItem(STORAGE_KEY_PRESETS, JSON.stringify(customPresets));
+                    renderCustomPresets();
+                };
+                wrap.append(btn, del);
+                customPresetsContainer.appendChild(wrap);
+            });
+        }
+
+        function saveChatHistory() {
+            localStorage.setItem(STORAGE_KEY_CHAT, JSON.stringify(chatHistory));
+        }
+
+        function loadChatHistory() {
+            try {
+                chatHistory = JSON.parse(localStorage.getItem(STORAGE_KEY_CHAT) || '[]');
+            } catch { chatHistory = []; }
+            renderAllMessages();
+        }
+
+        function renderAllMessages() {
+            // Remove old message nodes
+            Array.from(chatContainer.querySelectorAll('.msg-row')).forEach(n => n.remove());
+            if (chatHistory.length === 0) {
+                welcomeState.classList.remove('hidden');
+                return;
+            }
+            welcomeState.classList.add('hidden');
+            chatHistory.forEach(m => appendMessageElement(m.role, m.content));
+            scrollToBottom();
+        }
+
+        function appendMessageElement(role, content) {
+            welcomeState.classList.add('hidden');
+            const row = document.createElement('div');
+            const isUser = role === 'user';
+            row.className = `msg-row flex ${isUser ? 'justify-end' : 'justify-start'}`;
+
+            const bubble = document.createElement('div');
+            bubble.className = isUser
+                ? 'max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-indigo-600 text-white text-sm whitespace-pre-wrap break-words shadow-sm'
+                : 'max-w-[92%] sm:max-w-[84%] rounded-2xl rounded-tl-sm px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm prose-chat break-words shadow-sm';
+
+            if (isUser) {
+                bubble.textContent = content;
+            } else {
+                bubble.innerHTML = window.marked ? marked.parse(content) : content.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                bubble.querySelectorAll('pre').forEach(pre => {
+                    const copyBtn = document.createElement('button');
+                    copyBtn.type = 'button';
+                    copyBtn.className = 'copy-code-btn';
+                    copyBtn.textContent = 'Copy';
+                    copyBtn.onclick = () => {
+                        const code = pre.querySelector('code')?.innerText || pre.innerText;
+                        const ta = document.createElement('textarea');
+                        ta.value = code;
+                        document.body.appendChild(ta);
+                        ta.select();
+                        document.execCommand('copy');
+                        ta.remove();
+                        copyBtn.textContent = 'Copied!';
+                        setTimeout(() => copyBtn.textContent = 'Copy', 1500);
+                    };
+                    pre.appendChild(copyBtn);
+                });
+            }
+
+            row.appendChild(bubble);
+            chatContainer.appendChild(row);
+            return row;
+        }
+
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // Import & File Parsing
+        function triggerImport() {
+            importFileInput.value = '';
+            importFileInput.click();
+        }
+
+        async function extractTextFromPdf(file) {
+            if (!window.pdfjsLib) throw new Error('PDF.js မဖွင့်နိုင်သေးပါ။');
+            const buf = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            let text = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const content = await page.getTextContent();
+                text += `\n--- Page ${i} ---\n` + content.items.map(it => it.str).join(' ');
+            }
+            return text.trim();
+        }
+
+        async function extractTextFromDocx(file) {
+            if (!window.mammoth) throw new Error('Word (.docx) library မဖွင့်နိုင်သေးပါ။');
+            const buf = await file.arrayBuffer();
+            const res = await mammoth.extractRawText({ arrayBuffer: buf });
+            return (res.value || '').trim();
+        }
+
+        async function handleImportFile(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const ext = file.name.split('.').pop().toLowerCase();
+
+            try {
+                if (ext === 'json') {
+                    const text = await file.text();
+                    const parsed = JSON.parse(text);
+                    if (parsed.settings) {
+                        const s = parsed.settings;
+                        if (s.provider) providerSelect.value = s.provider;
+                        if (s.customBaseUrl !== undefined) customBaseUrl.value = s.customBaseUrl;
+                        if (s.model) modelInput.value = s.model;
+                        if (s.systemPrompt !== undefined) systemPromptInput.value = s.systemPrompt;
+                        if (s.temperature !== undefined) {
+                            temperatureSlider.value = s.temperature;
+                            temperatureValue.textContent = s.temperature;
+                        }
+                        if (s.maxTokens !== undefined) maxTokensInput.value = s.maxTokens;
+                        if (s.toolWebSearch !== undefined) toolWebSearch.checked = !!s.toolWebSearch;
+                        if (s.toolCodeExecution !== undefined) toolCodeExecution.checked = !!s.toolCodeExecution;
+                        customUrlGroup.classList.toggle('hidden', providerSelect.value !== 'custom');
+                        saveSettings();
+                    }
+                    if (Array.isArray(parsed.presets)) {
+                        customPresets = parsed.presets;
+                        localStorage.setItem(STORAGE_KEY_PRESETS, JSON.stringify(customPresets));
+                        renderCustomPresets();
+                    }
+                    const msgs = Array.isArray(parsed) ? parsed : parsed.messages;
+                    if (Array.isArray(msgs)) {
+                        chatHistory = msgs.map(m => ({
+                            role: m.role === 'model' ? 'assistant' : m.role,
+                            content: typeof m.content === 'string' ? m.content : (m.parts?.[0]?.text || '')
+                        })).filter(m => m.content);
+                        saveChatHistory();
+                        renderAllMessages();
+                    }
+                    showToast('JSON Backup / Chat ကို Import လုပ်ပြီးပါပြီ!', 'success');
+                } else {
+                    showToast(`${file.name} မှ စာသားများကို ဖတ်နေပါသည်...`, 'info');
+                    let extracted = '';
+                    if (ext === 'pdf') extracted = await extractTextFromPdf(file);
+                    else if (ext === 'docx') extracted = await extractTextFromDocx(file);
+                    else extracted = await file.text();
+
+                    if (!extracted.trim()) throw new Error('ဖိုင်ထဲတွင် စာသား မတွေ့ပါ။');
+                    messageInput.value = `[Imported File: ${file.name}]\n\n${extracted.trim().slice(0, 16000)}`;
+                    messageInput.style.height = 'auto';
+                    messageInput.style.height = Math.min(messageInput.scrollHeight, 160) + 'px';
+                    messageInput.focus();
+                    if (window.innerWidth < 1024) toggleSidebar(false);
+                    showToast(`${file.name} ထည့်သွင်းပြီးပါပြီ!`, 'success');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Import မအောင်မြင်ပါ: ' + err.message, 'error');
+            }
+        }
+
+        function downloadFile(filename, content, mime) {
+            const blob = new Blob([content], { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportChat(format) {
+            if (chatHistory.length === 0) {
+                showToast('Export လုပ်ရန် Chat မရှိသေးပါ။', 'info');
+                return;
+            }
+            if (format === 'json') {
+                downloadFile('ai-chat.json', JSON.stringify({ messages: chatHistory }, null, 2), 'application/json');
+            } else {
+                const md = chatHistory.map(m => `### ${m.role === 'user' ? 'User' : 'AI'}\n\n${m.content}`).join('\n\n---\n\n');
+                downloadFile('ai-chat.md', md, 'text/markdown');
+            }
+            showToast(`Exported as .${format}`, 'success');
+        }
+
+        function exportFullBackup() {
+            const backup = {
+                version: 2,
+                exportedAt: new Date().toISOString(),
+                settings: {
+                    provider: providerSelect.value,
+                    customBaseUrl: customBaseUrl.value.trim(),
+                    model: modelInput.value.trim() || 'gemini-3.1-flash-lite',
+                    systemPrompt: systemPromptInput.value.trim(),
+                    temperature: parseFloat(temperatureSlider.value),
+                    maxTokens: maxTokensInput.value ? parseInt(maxTokensInput.value, 10) : '',
+                    toolWebSearch: toolWebSearch.checked,
+                    toolCodeExecution: toolCodeExecution.checked
+                },
+                presets: customPresets,
+                messages: chatHistory
+            };
+            downloadFile('ai-studio-backup.json', JSON.stringify(backup, null, 2), 'application/json');
+            showToast('Full Backup exported (API Key မပါဝင်ပါ)', 'success');
+        }
+
+        // URL Fetch Tool
+        async function fetchWebpageToInput() {
+            const rawUrl = fetchUrlInput.value.trim();
+            if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+                showToast('http:// သို့မဟုတ် https:// URL အမှန် ထည့်ပါ။', 'error');
+                return;
+            }
+            fetchUrlBtn.disabled = true;
+            fetchUrlBtn.textContent = '...';
+            showToast('Webpage မှ စာသားများကို ဖတ်နေပါသည်...', 'info');
+            try {
+                const res = await fetch(`https://r.jina.ai/${rawUrl}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const text = await res.text();
+                if (!text.trim()) throw new Error('စာမျက်နှာမှ စာသား မတွေ့ပါ။');
+                messageInput.value = `[Fetched Webpage: ${rawUrl}]\n\n${text.trim().slice(0, 12000)}`;
+                messageInput.style.height = 'auto';
+                messageInput.style.height = Math.min(messageInput.scrollHeight, 160) + 'px';
+                messageInput.focus();
+                if (window.innerWidth < 1024) toggleSidebar(false);
+                showToast('Webpage စာသားများ ထည့်ပြီးပါပြီ!', 'success');
+            } catch (err) {
+                showToast('URL ဖတ်မရပါ: ' + err.message, 'error');
+            } finally {
+                fetchUrlBtn.disabled = false;
+                fetchUrlBtn.textContent = 'Fetch';
+            }
+        }
+
+        // API Calls
+        async function callGeminiAPI(apiKey, model, systemPrompt, temperature, maxTokens) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const contents = chatHistory.map(m => ({
+                role: m.role === 'user' ? 'user' : 'model',
+                parts: [{ text: m.content }]
+            }));
+
+            const generationConfig = { temperature };
+            if (maxTokens) generationConfig.maxOutputTokens = maxTokens;
+
+            const payload = { contents, generationConfig };
+            if (systemPrompt) {
+                payload.systemInstruction = { parts: [{ text: systemPrompt }] };
+            }
+
+            const tools = [];
+            if (toolWebSearch.checked) tools.push({ google_search: {} });
+            if (toolCodeExecution.checked) tools.push({ code_execution: {} });
+            if (tools.length > 0) payload.tools = tools;
+
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error?.message || `Gemini API Error (HTTP ${res.status})`);
+            }
+
+            const parts = data.candidates?.[0]?.content?.parts || [];
+            const outputChunks = parts.map(p => {
+                if (p.text) return p.text;
+                if (p.executableCode?.code) {
+                    const lang = (p.executableCode.language || 'python').toLowerCase();
+                    return `\n\`\`\`${lang}\n${p.executableCode.code}\n\`\`\`\n`;
+                }
+                if (p.codeExecutionResult?.output) {
+                    return `\n**Execution Output:**\n\`\`\`text\n${p.codeExecutionResult.output}\n\`\`\`\n`;
+                }
+                return '';
+            }).filter(Boolean);
+
+            const text = outputChunks.join('\n').trim();
+            if (!text) throw new Error('Gemini API returned an empty response.');
+
+            const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks;
+            if (Array.isArray(chunks) && chunks.length > 0) {
+                const links = chunks
+                    .filter(c => c.web && c.web.uri)
+                    .map(c => `- [${c.web.title || c.web.uri}](${c.web.uri})`)
+                    .slice(0, 5);
+                if (links.length > 0) {
+                    return `${text}\n\n---\n**Sources:**\n${links.join('\n')}`;
+                }
+            }
+            return text;
+        }
+
+        async function callOpenAICompatible(provider, apiKey, model, systemPrompt, temperature, maxTokens) {
+            let endpoint = 'https://api.openai.com/v1/chat/completions';
+            if (provider === 'openrouter') endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+            if (provider === 'custom') endpoint = customBaseUrl.value.trim();
+            if (!endpoint) throw new Error('Custom Base API URL ထည့်ပါ။');
+
+            const messages = [];
+            if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+            chatHistory.forEach(m => messages.push({ role: m.role, content: m.content }));
+
+            const body = { model, messages, temperature };
+            if (maxTokens) body.max_tokens = maxTokens;
+
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify(body)
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error?.message || `API Error (HTTP ${res.status})`);
+            return data.choices?.[0]?.message?.content || 'Empty response';
+        }
+
+        async function handleSendMessage(e) {
+            e.preventDefault();
+            if (isGenerating) return;
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            const apiKey = apiKeyInput.value.trim();
+            if (!apiKey) {
+                showToast('ကျေးဇူးပြု၍ Settings မှာ API Key အရင်ထည့်ပါ။', 'error');
+                toggleSidebar(true);
+                return;
+            }
+
+            isGenerating = true;
+            sendBtn.disabled = true;
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+
+            chatHistory.push({ role: 'user', content: text });
+            saveChatHistory();
+            appendMessageElement('user', text);
+
+            const typingRow = appendMessageElement('assistant', 'စဉ်းစားနေပါသည်...');
+            scrollToBottom();
+
+            try {
+                const provider = providerSelect.value;
+                const model = modelInput.value.trim() || 'gemini-3.1-flash-lite';
+                const systemPrompt = systemPromptInput.value.trim();
+                const temperature = parseFloat(temperatureSlider.value);
+                const maxTokens = maxTokensInput.value ? parseInt(maxTokensInput.value, 10) : null;
+
+                const reply = provider === 'gemini'
+                    ? await callGeminiAPI(apiKey, model, systemPrompt, temperature, maxTokens)
+                    : await callOpenAICompatible(provider, apiKey, model, systemPrompt, temperature, maxTokens);
+
+                typingRow.remove();
+                chatHistory.push({ role: 'assistant', content: reply });
+                saveChatHistory();
+                appendMessageElement('assistant', reply);
+                scrollToBottom();
+            } catch (err) {
+                typingRow.remove();
+                const errMsg = `**Error:** ${err.message}`;
+                appendMessageElement('assistant', errMsg);
+                showToast(err.message, 'error');
+                scrollToBottom();
+            } finally {
+                isGenerating = false;
+                sendBtn.disabled = false;
+                messageInput.focus();
+            }
+        }
+
+        function setupEventListeners() {
+            openSidebarBtn.onclick = () => toggleSidebar(true);
+            closeSidebarBtn.onclick = () => toggleSidebar(false);
+            sidebarBackdrop.onclick = () => toggleSidebar(false);
+            saveSettingsBtn.onclick = saveSettings;
+            themeToggleBtn.onclick = toggleTheme;
+            importFileInput.addEventListener('change', handleImportFile);
+
+            providerSelect.addEventListener('change', () => {
+                customUrlGroup.classList.toggle('hidden', providerSelect.value !== 'custom');
+                updateStatusText();
+            });
+            toolWebSearch.addEventListener('change', updateStatusText);
+            toolCodeExecution.addEventListener('change', updateStatusText);
+
+            toggleApiKeyBtn.onclick = () => {
+                const isPwd = apiKeyInput.type === 'password';
+                apiKeyInput.type = isPwd ? 'text' : 'password';
+                toggleApiKeyBtn.textContent = isPwd ? 'Hide' : 'Show';
+            };
+
+            temperatureSlider.addEventListener('input', () => {
+                temperatureValue.textContent = temperatureSlider.value;
+            });
+
+            savePresetBtn.onclick = () => {
+                const promptText = systemPromptInput.value.trim();
+                if (!promptText) {
+                    showToast('သိမ်းဆည်းရန် System Prompt အရင်ရေးပါ။', 'error');
+                    return;
+                }
+                const name = `Preset ${customPresets.length + 1}`;
+                customPresets.push({ name, prompt: promptText });
+                localStorage.setItem(STORAGE_KEY_PRESETS, JSON.stringify(customPresets));
+                renderCustomPresets();
+                showToast(`"${name}" သိမ်းပြီးပါပြီ!`, 'success');
+            };
+
+            clearChatBtn.onclick = () => {
+                chatHistory = [];
+                saveChatHistory();
+                renderAllMessages();
+                showToast('Chat history ရှင်းလင်းပြီးပါပြီ။', 'info');
+            };
+
+            messageInput.addEventListener('input', () => {
+                messageInput.style.height = 'auto';
+                messageInput.style.height = Math.min(messageInput.scrollHeight, 160) + 'px';
+            });
+
+            messageInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    chatForm.requestSubmit();
+                }
+            });
+
+            chatForm.addEventListener('submit', handleSendMessage);
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
